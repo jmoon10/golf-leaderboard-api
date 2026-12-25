@@ -1,12 +1,17 @@
 from typing import Annotated, Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
+from slowapi import Limiter, _rate_limit_exceeded_handler
+from slowapi.errors import RateLimitExceeded
+from slowapi.util import get_remote_address
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from config import get_settings
 from database import get_db
 from leaderboard import LeaderboardResponse, get_tournament_leaderboard
 from models import (
@@ -37,7 +42,20 @@ from security import (
     verify_password,
 )
 
+settings = get_settings()
+limiter = Limiter(key_func=get_remote_address)
+
 app = FastAPI(title="Golf Leaderboard API")
+app.state.limiter = limiter
+app.add_exception_handler(RateLimitExceeded, _rate_limit_exceeded_handler)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origins_list,
+    allow_credentials=True,
+    allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
+)
 
 
 def get_owned_tournament(
@@ -73,7 +91,8 @@ def health_db(db: Session = Depends(get_db)):
 
 # --- Auth & Users ---
 @app.post("/auth/register", response_model=UserResponse, status_code=201)
-def register(payload: UserCreate, db: Session = Depends(get_db)):
+@limiter.limit("10/minute")
+def register(request: Request, payload: UserCreate, db: Session = Depends(get_db)):
     normalized_email = payload.email.lower().strip()
     user = User(
         email=normalized_email,
@@ -94,7 +113,9 @@ def register(payload: UserCreate, db: Session = Depends(get_db)):
 
 
 @app.post("/auth/login", response_model=TokenResponse)
+@limiter.limit("10/minute")
 def login(
+    request: Request,
     form_data: Annotated[OAuth2PasswordRequestForm, Depends()],
     db: Session = Depends(get_db),
 ):
@@ -121,16 +142,16 @@ def read_me(current_user: Annotated[User, Depends(get_current_user)]):
 # --- Public Reads ---
 @app.get("/tournaments", response_model=list[TournamentResponse])
 def list_tournaments(db: Session = Depends(get_db)):
-    return db.scalars(
-        select(Tournament).order_by(Tournament.start_date.desc())
-    ).all()
+    return db.scalars(select(Tournament).order_by(Tournament.start_date.desc())).all()
 
 
 @app.get(
     "/tournaments/{tournament_id}/leaderboard",
     response_model=LeaderboardResponse,
 )
+@limiter.limit("60/minute")
 def read_leaderboard(
+    request: Request,
     tournament_id: int,
     round_number: int | None = Query(default=None, alias="round", ge=1, le=4),
     status_filter: Literal["active", "cut", "withdrawn"] | None = Query(
@@ -175,7 +196,7 @@ def create_tournament(
         status="draft",
     )
     db.add(tournament)
-    db.flush()  # Gets tournament.id before inserting holes in the same transaction
+    db.flush()
 
     db.add_all(
         [
@@ -347,7 +368,6 @@ def submit_scores(
         for hole in payload.holes
     ]
 
-    # Atomic PostgreSQL upsert: inserts new holes and updates existing ones in one query
     stmt = pg_insert(HoleScore).values(rows)
     stmt = stmt.on_conflict_do_update(
         index_elements=["entry_id", "round_number", "hole_number"],

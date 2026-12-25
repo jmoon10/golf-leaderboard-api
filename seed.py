@@ -9,8 +9,24 @@ TOURNAMENT_NAME = "Pinehurst Open"
 
 # Standard Par 72 layout: Front 9 = 36, Back 9 = 36
 COURSE_PARS = [
-    4, 5, 4, 3, 4, 3, 4, 5, 4,
-    4, 4, 3, 5, 4, 5, 3, 4, 4,
+    4,
+    5,
+    4,
+    3,
+    4,
+    3,
+    4,
+    5,
+    4,
+    4,
+    4,
+    3,
+    5,
+    4,
+    5,
+    3,
+    4,
+    4,
 ]
 
 
@@ -44,9 +60,7 @@ def seed() -> None:
             return
 
         # Placeholder organizer until step #8 wires up real Argon2 auth
-        organizer = db.scalar(
-            select(User).where(User.email == "demo@golfapi.dev")
-        )
+        organizer = db.scalar(select(User).where(User.email == "demo@golfapi.dev"))
         if organizer is None:
             organizer = User(
                 email="demo@golfapi.dev",
@@ -108,12 +122,12 @@ def seed() -> None:
             db.flush()
 
             for round_num, to_par, holes_played in rounds:
-                db.add_all(
-                    make_round_scores(entry.id, round_num, to_par, holes_played)
-                )
+                db.add_all(make_round_scores(entry.id, round_num, to_par, holes_played))
 
         db.commit()
-        print(f"Seeded '{tournament.name}' (id={tournament.id}) with {len(sample_field)} players!")
+        print(
+            f"Seeded '{tournament.name}' (id={tournament.id}) with {len(sample_field)} players!"
+        )
 
 
 if __name__ == "__main__":

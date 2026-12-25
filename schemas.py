@@ -143,5 +143,7 @@ class ScoreBatchCreate(BaseModel):
     def check_unique_holes(self) -> "ScoreBatchCreate":
         numbers = [hole.hole_number for hole in self.holes]
         if len(numbers) != len(set(numbers)):
-            raise ValueError("Duplicate hole_number entries are not allowed in one batch")
+            raise ValueError(
+                "Duplicate hole_number entries are not allowed in one batch"
+            )
         return self

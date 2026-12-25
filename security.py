@@ -36,9 +36,7 @@ def create_access_token(user_id: int) -> str:
         minutes=settings.access_token_expire_minutes
     )
     payload = {"sub": str(user_id), "exp": expire}
-    return jwt.encode(
-        payload, settings.secret_key, algorithm=settings.jwt_algorithm
-    )
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
 
 
 def get_current_user(
